@@ -1,9 +1,10 @@
-# Push a tag such as v0.1.0 to publish a release. It must match the version in Cargo.toml.
+# Run by hand to tag and publish the version in Cargo.toml, or push a matching tag such as v0.1.0.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,12 +27,18 @@ jobs:
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@v5
-      - name: Check that the tag matches Cargo.toml
+      - name: Check the tag against Cargo.toml
         run: |
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          if ("v$version" -ne $env:GITHUB_REF_NAME) {
-            throw "Tag $env:GITHUB_REF_NAME does not match Cargo.toml version $version"
+          $tag = "v$version"
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            if ($tag -ne $env:GITHUB_REF_NAME) {
+              throw "Tag $env:GITHUB_REF_NAME does not match Cargo.toml version $version"
+            }
+          } elseif (git ls-remote origin "refs/tags/$tag") {
+            throw "Tag $tag already exists. Raise the version in Cargo.toml, or run this workflow from that tag."
           }
+          "TAG=$tag" >> $env:GITHUB_ENV
       - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
       - run: cargo build --release --locked
       - name: Publish
@@ -40,4 +47,4 @@ jobs:
         run: |
           $hash = (Get-FileHash target/release/snowfall.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  snowfall.exe" | Out-File snowfall.exe.sha256 -Encoding ascii
-          gh release create $env:GITHUB_REF_NAME target/release/snowfall.exe snowfall.exe.sha256 --verify-tag --generate-notes
+          gh release create $env:TAG target/release/snowfall.exe snowfall.exe.sha256 --target $env:GITHUB_SHA --generate-notes

@@ -13,7 +13,8 @@ found, the folder path is too long: move the project somewhere shorter, such as 
 
 ## Releases
 
-Every push is checked by CI. To publish a release, set the version in `Cargo.toml`, commit it, then:
+Every push is checked by CI. To publish a release, set the version in `Cargo.toml`, push it, then
+open Actions > Release > Run workflow on GitHub. That creates the tag too. Pushing the tag yourself also works:
 
     git tag v0.1.0
     git push origin v0.1.0
