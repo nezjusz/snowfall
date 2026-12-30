@@ -13,11 +13,12 @@ pub struct Settings {
     pub quit: AtomicBool,
 }
 
+/// The sliders' defaults are in SLIDERS; load() fills them in.
 pub static SETTINGS: Settings = Settings {
-    intensity: AtomicI32::new(40),
-    speed: AtomicI32::new(100),
-    melt: AtomicI32::new(100),
-    wind: AtomicI32::new(10),
+    intensity: AtomicI32::new(0),
+    speed: AtomicI32::new(0),
+    melt: AtomicI32::new(0),
+    wind: AtomicI32::new(0),
     saver: AtomicBool::new(false),
     paused: AtomicBool::new(false),
     quit: AtomicBool::new(false),
@@ -28,6 +29,7 @@ pub struct Slider {
     pub label: &'static str,
     pub min: i32,
     pub max: i32,
+    pub default: i32,
     pub value: &'static AtomicI32,
 }
 
@@ -37,6 +39,7 @@ pub static SLIDERS: [Slider; 4] = [
         label: "Intensity",
         min: 0,
         max: 100,
+        default: 40,
         value: &SETTINGS.intensity,
     },
     Slider {
@@ -44,6 +47,7 @@ pub static SLIDERS: [Slider; 4] = [
         label: "Fall speed",
         min: 20,
         max: 300,
+        default: 100,
         value: &SETTINGS.speed,
     },
     Slider {
@@ -51,6 +55,7 @@ pub static SLIDERS: [Slider; 4] = [
         label: "Melting",
         min: 10,
         max: 400,
+        default: 100,
         value: &SETTINGS.melt,
     },
     Slider {
@@ -58,6 +63,7 @@ pub static SLIDERS: [Slider; 4] = [
         label: "Wind",
         min: -100,
         max: 100,
+        default: 10,
         value: &SETTINGS.wind,
     },
 ];
@@ -70,8 +76,16 @@ fn path() -> Option<PathBuf> {
     )
 }
 
+pub fn reset() {
+    SETTINGS.saver.store(false, Relaxed);
+    for s in &SLIDERS {
+        s.value.store(s.default, Relaxed);
+    }
+}
+
 /// Returns false when there is no saved file yet, i.e. on first launch.
 pub fn load() -> bool {
+    reset();
     let Some(text) = path().and_then(|p| std::fs::read_to_string(p).ok()) else {
         return false;
     };
@@ -101,4 +115,23 @@ pub fn save() {
         let _ = std::fs::create_dir_all(dir);
     }
     let _ = std::fs::write(p, text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reset_restores_the_defaults() {
+        SETTINGS.saver.store(true, Relaxed);
+        for s in &SLIDERS {
+            s.value.store(s.max, Relaxed);
+        }
+        reset();
+        assert!(!SETTINGS.saver.load(Relaxed));
+        for s in &SLIDERS {
+            assert_eq!(s.value.load(Relaxed), s.default);
+            assert!((s.min..=s.max).contains(&s.default), "{}", s.key);
+        }
+    }
 }

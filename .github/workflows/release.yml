@@ -41,10 +41,19 @@ jobs:
           "TAG=$tag" >> $env:GITHUB_ENV
       - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
       - run: cargo build --release --locked
+      - name: Build the installer
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup --version 6.7.1 -y --no-progress }
+          & $iscc "/DVersion=$($env:TAG.Substring(1))" installer.iss
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $hash = (Get-FileHash target/release/snowfall.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  snowfall.exe" | Out-File snowfall.exe.sha256 -Encoding ascii
-          gh release create $env:TAG target/release/snowfall.exe snowfall.exe.sha256 --target $env:GITHUB_SHA --generate-notes
+          Copy-Item target/release/snowfall.exe, target/installer/SnowfallSetup.exe .
+          $files = "SnowfallSetup.exe", "snowfall.exe"
+          foreach ($f in $files) {
+            $hash = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
+            "$hash  $f" | Out-File "$f.sha256" -Encoding ascii
+          }
+          gh release create $env:TAG $files ($files | ForEach-Object { "$_.sha256" }) --target $env:GITHUB_SHA --generate-notes

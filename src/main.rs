@@ -5,6 +5,7 @@ mod gpu;
 mod overlay;
 mod settings;
 mod sim;
+mod startup;
 
 use settings::{SETTINGS, SLIDERS};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
@@ -29,6 +30,8 @@ const ID_SAVER: i32 = 300;
 const ID_PAUSE: i32 = 301;
 const ID_QUIT: i32 = 302;
 const ID_SETTINGS: i32 = 303;
+const ID_STARTUP: i32 = 304;
+const ID_RESET: i32 = 305;
 const TBM_GETPOS: u32 = WM_USER;
 
 /// Event handle that wakes the render thread.
@@ -149,6 +152,21 @@ fn show_value(hwnd: HWND, i: usize) {
     }
 }
 
+/// Moves the sliders and the power saver box to match SETTINGS.
+fn show_values(hwnd: HWND) {
+    for (i, s) in SLIDERS.iter().enumerate() {
+        let position = LPARAM(s.value.load(Relaxed) as isize);
+        unsafe {
+            SendDlgItemMessageW(hwnd, ID_SLIDER + i as i32, TBM_SETPOS, WPARAM(1), position);
+        }
+        show_value(hwnd, i);
+    }
+    let saver = DLG_BUTTON_CHECK_STATE(SETTINGS.saver.load(Relaxed) as u32);
+    unsafe {
+        let _ = CheckDlgButton(hwnd, ID_SAVER, saver);
+    }
+}
+
 fn create_controls(hwnd: HWND) -> Result<()> {
     unsafe {
         let dpi = GetDpiForWindow(hwnd) as i32;
@@ -203,12 +221,6 @@ fn create_controls(hwnd: HWND) -> Result<()> {
             )?;
             SendMessageW(t, TBM_SETRANGEMIN, WPARAM(0), LPARAM(s.min as isize));
             SendMessageW(t, TBM_SETRANGEMAX, WPARAM(0), LPARAM(s.max as isize));
-            SendMessageW(
-                t,
-                TBM_SETPOS,
-                WPARAM(1),
-                LPARAM(s.value.load(Relaxed) as isize),
-            );
             add(
                 w!("STATIC"),
                 PCWSTR::null(),
@@ -216,7 +228,6 @@ fn create_controls(hwnd: HWND) -> Result<()> {
                 [308, y + 4, 48, 20],
                 ID_VALUE + i as i32,
             )?;
-            show_value(hwnd, i);
         }
         let check = BS_AUTOCHECKBOX as u32 | tab;
         add(
@@ -235,22 +246,37 @@ fn create_controls(hwnd: HWND) -> Result<()> {
         )?;
         add(
             w!("BUTTON"),
+            w!("Run on startup"),
+            check,
+            [18, 238, 300, 22],
+            ID_STARTUP,
+        )?;
+        add(
+            w!("BUTTON"),
+            w!("Reset to defaults"),
+            tab,
+            [18, 272, 130, 28],
+            ID_RESET,
+        )?;
+        add(
+            w!("BUTTON"),
             w!("Quit Snowfall"),
             tab,
-            [246, 244, 110, 28],
+            [246, 272, 110, 28],
             ID_QUIT,
         )?;
         add(
             w!("STATIC"),
             w!("X hides this in the system tray."),
             0,
-            [18, 250, 220, 20],
+            [18, 310, 338, 20],
             0,
         )?;
+        show_values(hwnd);
         let _ = CheckDlgButton(
             hwnd,
-            ID_SAVER,
-            DLG_BUTTON_CHECK_STATE(SETTINGS.saver.load(Relaxed) as u32),
+            ID_STARTUP,
+            DLG_BUTTON_CHECK_STATE(startup::enabled() as u32),
         );
     }
     Ok(())
@@ -285,6 +311,21 @@ extern "system" fn settings_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                     let on = !SETTINGS.paused.fetch_xor(true, Relaxed);
                     let _ = CheckDlgButton(hwnd, ID_PAUSE, DLG_BUTTON_CHECK_STATE(on as u32));
                     wake();
+                }
+                ID_RESET => {
+                    settings::reset();
+                    show_values(hwnd);
+                    wake();
+                }
+                ID_STARTUP => {
+                    let on = IsDlgButtonChecked(hwnd, ID_STARTUP) != 0;
+                    if let Err(e) = startup::set(on) {
+                        let text =
+                            HSTRING::from(format!("Could not change run on startup.\n\n{e}"));
+                        MessageBoxW(hwnd, &text, w!("Snowfall"), MB_ICONERROR);
+                    }
+                    let on = startup::enabled() as u32;
+                    let _ = CheckDlgButton(hwnd, ID_STARTUP, DLG_BUTTON_CHECK_STATE(on));
                 }
                 ID_QUIT => {
                     let _ = DestroyWindow(hwnd);
@@ -372,7 +413,7 @@ fn main() -> Result<()> {
         let dpi = GetDpiForSystem();
         let mut r = RECT {
             right: 374 * dpi as i32 / 96,
-            bottom: 288 * dpi as i32 / 96,
+            bottom: 340 * dpi as i32 / 96,
             ..Default::default()
         };
         AdjustWindowRectExForDpi(&mut r, style, false, Default::default(), dpi)?;

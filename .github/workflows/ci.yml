@@ -24,3 +24,8 @@ jobs:
       - run: cargo clippy --release --all-targets --locked -- -D warnings
       - run: cargo test --release --locked
       - run: cargo build --release --locked
+      # Only checks that the installer script compiles; release.yml builds the published one.
+      - run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup --version 6.7.1 -y --no-progress }
+          & $iscc /DVersion=0.0.0 installer.iss
